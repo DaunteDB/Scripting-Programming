@@ -1,0 +1,419 @@
+import json
+import os
+from datetime import date, timedelta
+
+# ================== Equipment List ==================
+EquipmentList = {
+    "Media & AV": {
+        "DSLR Camera": {"available": 5, "total": 5},
+        "Tripod": {"available": 10, "total": 10},
+        "Microphone": {"available": 8, "total": 8},
+        "Studio Lighting Kit": {"available": 6, "total": 6},
+        "LED Panel Light": {"available": 10, "total": 10},
+        "Ring Light": {"available": 8, "total": 8},
+        "Handheld Microphone": {"available": 6, "total": 6},
+        "Audio Recorder": {"available": 5, "total": 5},
+    },
+    "Computing & IT": {
+        "Laptop (Windows)": {"available": 15, "total": 15},
+        "Laptop (MacBook)": {"available": 8, "total": 8},
+        "Tablet (iPad)": {"available": 10, "total": 10},
+        "Tablet (Android)": {"available": 6, "total": 6},
+        "Desktop PC": {"available": 12, "total": 12},
+        "Monitor 24 inch": {"available": 20, "total": 20},
+        "Monitor 27 inch": {"available": 10, "total": 10},
+        "Keyboard": {"available": 30, "total": 30},
+        "Mouse": {"available": 30, "total": 30},
+        "Laptop Stand": {"available": 25, "total": 25},
+        "USB Memory Stick": {"available": 40, "total": 40},
+        "External Hard Drive": {"available": 15, "total": 15},
+        "Headphones": {"available": 20, "total": 20},
+        "Webcam": {"available": 12, "total": 12}
+    },
+    "Classroom Tech": {
+        "Projector": {"available": 4, "total": 4},
+        "Interactive Whiteboard": {"available": 2, "total": 2},
+        "Presentation Clicker": {"available": 10, "total": 10},
+        "Lecture Capture Camera": {"available": 2, "total": 2},
+    }
+}
+
+# ================== OS File Paths ==================
+baseDir = os.path.dirname(os.path.abspath(__file__))
+dataFile = os.path.join(baseDir, "data.json")
+
+# ================== Usernames and passwords ==================
+usernames = {
+    "admin": {"password": "Administrator123", "role": "admin"},
+    "tutor": {"password": "Lecturer123", "role": "tutor"},
+    "student": {"password": "Password123", "role": "student"}
+}
+
+bookingLimits = {"admin": 99, "tutor": 30, "student": 20}
+loanDays = {"admin": 30, "tutor": 14, "student": 7}
+lateFineRate = 2  # £2 per day late
+
+# ================== Login ==================
+def login():
+    username = input("Username: ")
+    password = input("Password: ")
+
+    if username in usernames:
+        user = usernames[username]
+        if password == user["password"]:
+            return username, user["role"]
+
+    print("Invalid login")
+    return None, None
+
+# ================== Load & Save Data ==================
+def loadData():
+    if not os.path.exists(dataFile):
+        data = {"equipment": EquipmentList, "bookings": []}
+        saveData(data)
+    with open(dataFile, "r") as f:
+        return json.load(f)
+
+def saveData(data):
+    with open(dataFile, "w") as f:
+        json.dump(data, f, indent=4)
+
+data = loadData()
+
+# ================== Display Equipment ==================
+def showEquipment():
+    print("\nEquipment")
+    for category, items in data["equipment"].items():
+        print(f"\n{category}")
+        for item, info in items.items():
+            print(f"  {item}: {info['available']} / {info['total']}")
+
+# ================== View My Bookings ==================
+def viewMyBookings(username):
+    myBookings = [b for b in data["bookings"] if b["username"] == username]
+
+    if not myBookings:
+        print("You have no bookings.")
+        return
+
+    print("\nMy Bookings:")
+    for i, b in enumerate(myBookings, 1):
+        quantity = b.get("quantity", 1)
+        print(f"{i}. {b['equipment']} x{quantity} ({b['category']}) due {b['dueDate']}")
+
+# ================== Search Equipment protocol ==================
+def searchEquipment():
+    keyword = input("Search keyword: ").lower()
+    found = False
+    for category, items in data["equipment"].items():
+        for item, info in items.items():
+            if keyword in item.lower():
+                print(f"{category} → {item} ({info['available']} available)")
+                found = True
+    if not found:
+        print("No matches found.")
+
+# ================== Book Equipment ==================
+def bookEquipment(username, role):
+    userBookings = [b for b in data["bookings"] if b["username"] == username]
+    currentTotal = sum(b.get("quantity", 1) for b in userBookings)
+
+    if currentTotal >= bookingLimits[role]:
+        print("Booking limit reached.")
+        return
+
+    categories = list(data["equipment"].keys())
+    print("\nSelect Category:")
+    for i, category in enumerate(categories, 1):
+        print(f"{i}. {category}")
+
+    try:
+        catChoice = int(input("Choose category: ")) - 1
+        if catChoice < 0 or catChoice >= len(categories):
+            print("Invalid selection.")
+            return
+    except ValueError:
+        print("Invalid input.")
+        return
+
+    selectedCategory = categories[catChoice]
+    items = data["equipment"][selectedCategory]
+    availableItems = [item for item, info in items.items() if info["available"] > 0]
+
+    if not availableItems:
+        print("No equipment available in this category.")
+        return
+
+    print(f"\n{selectedCategory} Equipment:")
+    for i, item in enumerate(availableItems, 1):
+        print(f"{i}. {item} ({items[item]['available']} available)")
+
+    try:
+        itemChoice = int(input("Select equipment: ")) - 1
+        if itemChoice < 0 or itemChoice >= len(availableItems):
+            print("Invalid selection.")
+            return
+    except ValueError:
+        print("Invalid input.")
+        return
+
+    selectedItem = availableItems[itemChoice]
+
+    try:
+        quantity = int(input("How many would you like to book? "))
+        if quantity <= 0:
+            print("Invalid quantity.")
+            return
+    except ValueError:
+        print("Invalid input.")
+        return
+
+    availableStock = items[selectedItem]["available"]
+    if quantity > availableStock:
+        print(f"Only {availableStock} available.")
+        return
+
+    if currentTotal + quantity > bookingLimits[role]:
+        print("Booking would exceed your limit.")
+        return
+
+    department = input("Department: ")
+    name = input("Name: ")
+
+    dueDate = date.today() + timedelta(days=loanDays[role])
+    items[selectedItem]["available"] -= quantity
+
+    data["bookings"].append({
+        "username": username,
+        "role": role,
+        "department": department,
+        "name": name,
+        "equipment": selectedItem,
+        "category": selectedCategory,
+        "quantity": quantity,
+        "date": str(date.today()),
+        "dueDate": str(dueDate)
+    })
+
+    saveData(data)
+    print(f"\n{quantity} x {selectedItem} booked until {dueDate}")
+
+# ================== Return Equipment Protocol ==================
+def returnEquipment(username):
+    myBookings = [b for b in data["bookings"] if b["username"] == username]
+
+    if not myBookings:
+        print("You have no bookings to return.")
+        return
+
+    print("\nMy Bookings:")
+    for i, b in enumerate(myBookings, 1):
+        quantity = int(b.get('quantity', 1))
+        print(f"{i}. {b['equipment']} x{quantity} ({b['category']}) due {b['dueDate']}")
+
+    try:
+        choice = int(input("Select booking to return: ")) - 1
+        if choice < 0 or choice >= len(myBookings):
+            print("Invalid choice.")
+            return
+    except ValueError:
+        print("Invalid input.")
+        return
+
+    booking = myBookings[choice]
+    bookingQty = int(booking.get('quantity', 1))
+
+    try:
+        returnQty = int(input(f"How many would you like to return? (max {bookingQty}): "))
+        if returnQty <= 0 or returnQty > bookingQty:
+            print("Invalid quantity.")
+            return
+    except ValueError:
+        print("Invalid input.")
+        return
+
+    due = date.fromisoformat(booking["dueDate"])
+    today = date.today()
+
+    if today > due:
+        daysLate = (today - due).days
+        fine = daysLate * lateFineRate
+        print(f"Overdue by {daysLate} days. Fine: £{fine}")
+
+    condition = input("Condition of returned item (Good/Damaged): ")
+    booking["condition"] = condition
+
+    equipmentCategory = booking["category"]
+    equipmentName = booking["equipment"]
+    data["equipment"][equipmentCategory][equipmentName]["available"] += returnQty
+
+    if returnQty == bookingQty:
+        data["bookings"].remove(booking)
+    else:
+        booking['quantity'] = bookingQty - returnQty
+
+    saveData(data)
+    print(f"Returned {returnQty} x {equipmentName} successfully!")
+
+# ================== Admin Menu ==================
+def viewOverdueBookings():
+    today = date.today()
+    print("\nOverdue Bookings:")
+    found = False
+
+    for b in data["bookings"]:
+        due = date.fromisoformat(b["dueDate"])
+        if due < today:
+            daysLate = (today - due).days
+            fine = daysLate * lateFineRate
+            print(f"{b['username']} | {b['equipment']} | {daysLate} days late | Fine: £{fine}")
+            found = True
+
+    if not found:
+        print("No overdue bookings.")
+
+def adminMenu():
+    print("\nADMIN MENU")
+    print("1. View all bookings")
+    print("2. Add equipment")
+    print("3. Remove equipment")
+    print("4. Remove booking")
+    print("5. View overdue bookings & calculate fine")
+
+    choice = input("Choose: ")
+
+    if choice == "1":
+        if not data["bookings"]:
+            print("No bookings found.")
+            return
+        for i, b in enumerate(data["bookings"], 1):
+            print(f"{i}. {b['username']} | {b['equipment']} | due {b['dueDate']}")
+
+    elif choice == "2":
+        cat = input("Category: ")
+        item = input("Item: ")
+        try:
+            qty = int(input("Quantity: "))
+        except ValueError:
+            print("Invalid quantity.")
+            return
+        data["equipment"].setdefault(cat, {})
+        data["equipment"][cat][item] = {"available": qty, "total": qty}
+        saveData(data)
+        print("Added")
+
+    elif choice == "3":
+        cat = input("Category: ")
+        item = input("Item: ")
+        if cat in data["equipment"] and item in data["equipment"][cat]:
+            del data["equipment"][cat][item]
+            saveData(data)
+            print("Removed")
+        else:
+            print("Item not found.")
+
+    elif choice == "4":
+        if not data["bookings"]:
+            print("No bookings to remove.")
+            return
+        for i, b in enumerate(data["bookings"], 1):
+            print(f"{i}. {b['username']} | {b['equipment']} | due {b['dueDate']}")
+        try:
+            selection = int(input("Select booking to remove: ")) - 1
+            if selection < 0 or selection >= len(data["bookings"]):
+                print("Invalid selection.")
+                return
+        except ValueError:
+            print("Invalid input.")
+            return
+        booking = data["bookings"][selection]
+        data["equipment"][booking["category"]][booking["equipment"]]["available"] += booking.get("quantity", 1)
+        data["bookings"].remove(booking)
+        saveData(data)
+        print("Booking removed successfully.")
+
+    elif choice == "5":
+        viewOverdueBookings()
+
+    else:
+        print("Invalid option.")
+
+# ================== Student Menu ==================
+def studentMenu(username, role):
+    while True:
+        print("\nSTUDENT MENU")
+        print("1. View equipment")
+        print("2. Book equipment")
+        print("3. Return equipment")
+        print("4. Search equipment")
+        print("5. View my bookings")
+        print("0. Logout")
+
+        choice = input("Choose: ")
+
+        if choice == "1":
+            showEquipment()
+        elif choice == "2":
+            bookEquipment(username, role)
+        elif choice == "3":
+            returnEquipment(username)
+        elif choice == "4":
+            searchEquipment()
+        elif choice == "5":
+            viewMyBookings(username)
+        elif choice == "0":
+            print("Logged out.")
+            break
+        else:
+            print("Invalid option.")
+
+# ================== Tutor Menu ==================
+def tutorMenu(username, role):
+    while True:
+        print("\nTUTOR MENU")
+        print("1. View equipment")
+        print("2. Book equipment")
+        print("3. Return equipment")
+        print("4. Search equipment")
+        print("5. View my bookings")
+        print("0. Logout")
+
+        choice = input("Choose: ")
+
+        if choice == "1":
+            showEquipment()
+        elif choice == "2":
+            bookEquipment(username, role)
+        elif choice == "3":
+            returnEquipment(username)
+        elif choice == "4":
+            searchEquipment()
+        elif choice == "5":
+            viewMyBookings(username)
+        elif choice == "0":
+            print("Logged out.")
+            break
+        else:
+            print("Invalid option.")
+
+# ================== Main Program System==================
+def main():
+    print("DDB'S Academic Equipment Booking System")
+    username, role = None, None
+
+    while not username:
+        username, role = login()
+
+    if role == "student":
+        studentMenu(username, role)
+    elif role == "tutor":
+        tutorMenu(username, role)
+    elif role == "admin":
+        while True:
+            adminMenu()
+            back = input("Return to admin menu? (y/n): ").lower()
+            if back != "y":
+                break
+
+if __name__ == "__main__":
+    main()
